@@ -1,32 +1,31 @@
-# Video Delay Calculator v0.9
+# Video Delay Calculator v1.0
 
-Waypoint Utility Web edition: a responsive, accessible static site for comparing two one-way video contribution paths. No build step or front-end dependency installation is required.
+Inwood Tech Web Tools · **Beta**
 
-## Deploy to GitHub Pages
+Responsive static site for comparing two one-way video contribution paths. No front-end build or dependency installation is required.
 
-1. Extract this ZIP and upload **the contents** to the root of your GitHub repository. Keep `shared/` and its files together.
-2. Open **Settings → Pages**. Select **Deploy from a branch**, choose your branch (usually `main`) and **/ (root)**, then save.
-3. Open the Pages URL after deployment. All local asset paths are relative and work for project repositories.
+## What's new in 1.0
 
-To preview locally, serve this folder over HTTP (for example, `python -m http.server 8000`) and open `http://localhost:8000`. JavaScript modules require an HTTP server; opening the HTML directly from disk is not sufficient.
+- Shared endpoint and frame rate panel; unlink endpoints for independent paths.
+- Side-by-side path settings, live total delay, common-scale stage bars, comparative difference, and a stage data table.
+- Frame equivalents at 23.976, 24, 25, 29.97, 30, 50, 59.94, and 60 fps (exact rational values for fractional NTSC rates). CSV records the selected rate and full-precision calculations.
+- GEO-versus-fiber example, with original defaults preserved by Reset all.
+- Original model, presets, equations, source references, geocoder, override controls, and CSV columns retained. The model's defaults version remains 1.0.0; its physics are unchanged.
 
-## Files
+## Deploy
 
-| File | Purpose |
-| --- | --- |
-| `index.html` | Calculator, diagrams, sources, and Waypoint navigation |
-| `styles.css`, `waypoint.css`, `tool.css` | Original layout, shared style guide, and calculator styling |
-| `script.js` | Existing controls, address lookup, comparison and CSV download |
-| `shared/defaults.js`, `shared/model.js` | Unchanged presets, calculations, validation and export model |
-| `config.js` | Public address-lookup service URL and timeout |
-| `favicon.svg`, `.nojekyll` | Local icon and static hosting marker |
+GitHub Pages deploys from `main` at repository root. Keep `shared/` and all relative assets intact. Serve over HTTP locally (JavaScript modules require it). Address lookup uses the existing public Worker in `config.js`; the Worker must allow the site's origin. It does not allow localhost by default. Coordinates and manually entered distances remain fully usable without a network connection. Never put an API key in this repository. All delays are planning estimates; validate against real equipment and networks.
 
-Distance, coordinates, presets, stage delays, frame equivalents at 60 fps, linked endpoints, copy/reset and CSV export work in the browser. Address lookup uses the existing public Cloudflare Worker in `config.js`; that service must be reachable and allow your site's origin. No API key belongs in this package. If lookup is unavailable, manual distance/coordinates remain usable. The external Worker itself is not part of this static package. Its current origin allowlist accepts `https://mac1584.github.io` and rejects localhost: a local preview can show address lookup unavailable even though the service is healthy. When deploying under another account or custom domain, update the Worker allowlist or supply an appropriately configured service URL.
+## Reusable regression battery
 
-Interface version **0.9** is retained as requested. The calculation engine is preserved from [Mac1584/Delay_Calc](https://github.com/Mac1584/Delay_Calc), whose original interface is marked V1.0; its internal defaults version remains unchanged. Presets are planning assumptions; equations and references appear in **Sources & Assumptions**.
+15 deterministic browser tests cover baseline and satellite, internet, fiber, and microwave estimates; codec delays; geographic units and coordinates; independent and linked endpoints; custom values; frame rates and CSV; copy/reset; invalid input; simulated address lookup; and responsive accessibility checks.
 
-Navigation links to Camel Collision and Tower Horizon open their existing public GitHub Pages sites. Upload the other supplied packages to update those sites as well.
+From the repository root with Python 3.10 or newer:
 
-## Verification
+```sh
+pip install playwright
+python -m playwright install chromium
+python tests/regression.py
+```
 
-Verified locally against the original source for transport/codec presets, custom and advanced values, distance units, coordinates, linked/separate endpoints, overrides, copy/reset, invalid input and CSV export. 35 baseline-versus-restyle browser scenarios and downloaded CSV matched exactly. Lookup success/error behavior was checked with simulated service responses; the real service also passed a New York address lookup with the local package served under its allowed GitHub Pages origin. Desktop and 320/390-pixel layouts passed overflow, labelling, keyboard skip-link and runtime checks.
+The script starts its own temporary local web server, reports each case, and exits nonzero if any test fails. To run against production: `python tests/regression.py --url https://mac1584.github.io/Delay_Calc/`. Set `CHROMIUM_EXECUTABLE` to use preinstalled Chromium. The address test uses deterministic mocked responses rather than sending test addresses to the real geocoding service; independently smoke-test the live Worker when needed.

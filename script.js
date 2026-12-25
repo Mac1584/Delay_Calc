@@ -4,6 +4,10 @@ import { CONFIG } from './config.js';
 
 const paths = { A: createPath(), B: createPath() };
 let linked = true;
+const FRAME_RATES={ '23.976':24000/1001,'24':24,'25':25,'29.97':30000/1001,'30':30,'50':50,'59.94':60000/1001,'60':60 };
+let selectedRate='60';
+const activeDefaults=()=>({...DEFAULTS,assumptions:{...DEFAULTS.assumptions,frameRate:FRAME_RATES[selectedRate]}});
+const calc=path=>calculatePath(path,activeDefaults());
 const lookupState = new Map();
 const controllers = new Map();
 const $ = (selector) => document.querySelector(selector);
@@ -44,7 +48,7 @@ function resolvedMarkup(id, end) {
 }
 function endpointMarkup(id) {
   const ep = paths[id].endpoint;
-  if (id==='B' && linked) return `<div class="linked-note"><strong>Endpoints linked to Path A</strong><p>${escapeHtml(ep.sourceLabel || 'Source')} to ${escapeHtml(ep.destinationLabel || 'Destination')}</p><p>Change locations in Path A, or uncheck “Use the same endpoints” above.</p></div>`;
+  if (id==='B' && linked) return `<div class="linked-note"><strong>Endpoints linked to Path A</strong><p>${escapeHtml(ep.sourceLabel || 'Source')} to ${escapeHtml(ep.destinationLabel || 'Destination')}</p><p>Change shared locations above, or unlink endpoints.</p></div>`;
   let html = `<div class="form-grid">${select(id,'endpoint.method','Input method',{distance:'Distance',address:'Address',latlon:'Latitude / Longitude'},ep.method)}${select(id,'endpoint.unit','Distance unit',{mi:'Miles',km:'Kilometers'},ep.unit)}</div>`;
   html += `<div class="form-grid location-labels">${field(id,'endpoint.sourceLabel','Source label',ep.sourceLabel,{type:'text'})}${field(id,'endpoint.destinationLabel','Destination label',ep.destinationLabel,{type:'text'})}</div>`;
   if (ep.method==='distance') {
@@ -60,28 +64,34 @@ function endpointMarkup(id) {
   }
   return `${html}<div id="${id}-distance-note" class="distance-note"></div>`;
 }
+function renderShared(){
+  $('#shared-area').hidden=!linked;
+  $('#separate-note').hidden=linked;
+  $('#shared-endpoint-fields').innerHTML=linked?endpointMarkup('A'):'';
+}
 function renderControls(id) {
+  if(id==='A')renderShared();
   const p = paths[id];
   const container = $(`#controls-${id}`);
   const advancedOpen = container.querySelector('.advanced')?.open;
   const decoderOpen = container.querySelector('.decoder-summary details')?.open;
   const numericTransport = ['fiber','microwave'].includes(p.transport);
-  const result = calculatePath(p);
+  const result = calc(p);
   const delay = numericTransport && p.transportOverride===null ? (result.valid?Number(result.transportMs.toFixed(6)):'') : numericTransport?p.transportOverride:p.transportMs;
-  container.innerHTML = `<div class="control-title"><h2>Path ${id} settings</h2><button class="secondary" type="button" data-action="reset" data-path="${id}">Reset Path ${id}</button></div>
-    <div class="control-section"><h3 class="section-label"><span>01</span> Transport</h3><div class="form-grid">
+  container.innerHTML = `<div class="control-title"><h3>Path settings</h3><button class="text-button" type="button" data-action="reset" data-path="${id}">Reset Path ${id}</button></div>
+    <div class="control-section"><h3 class="section-label">Transport</h3><div class="form-grid">
       ${select(id,'transport','Transport type',transportNames,p.transport)}
       ${field(id,'transportDelay','Transport delay (ms)',delay,{source:numericTransport?(p.transportOverride===null?'Calculated':'User entered'):p.transportSource})}
       ${p.transport==='internet'?select(id,'internetProfile','Internet path',{local:'Local / Metro',regional:'Regional',long:'Long Distance'},p.internetProfile):''}
       ${p.transport==='custom'?field(id,'transportName','Transport name',p.transportName,{type:'text',placeholder:'Custom transport',extra:'class="span-2"'}):''}
     </div>${numericTransport?`<button class="text-button" data-action="calculated" data-path="${id}" type="button" ${p.transportOverride===null?'hidden':''}>Use calculated delay</button>`:''}<p class="hint">${numericTransport?'Calculated propagation only. You can enter a measured transport delay to override it.':'Editable one-way planning estimate. Include applicable network and buffer delay.'}</p></div>
-    <div class="control-section"><h3 class="section-label"><span>02</span> Encoder &amp; decoder</h3><div class="form-grid">
+    <div class="control-section"><h3 class="section-label">Encoder &amp; decoder</h3><div class="form-grid">
       ${select(id,'encoder','Encoder',encoderNames,p.encoder)}
       ${field(id,'encodeMs','Encode delay (ms)',p.encodeMs,{source:p.encodeSource})}
       ${p.encoder==='custom'?field(id,'encoderName','Encoder / codec name',p.encoderName,{type:'text',placeholder:'Custom encoder',extra:'class="span-2"'}):''}
     </div><div class="decoder-summary"><p><strong id="${id}-decoder-name">${escapeHtml(result.valid?result.decoderLabel:p.decoder==='custom'?'Custom Decoder':`${codecNames[p.encoder]} Decoder`)}</strong> · ${escapeHtml(p.decodeMs)} ms</p><details ${decoderOpen?'open':''}><summary>Change decoder</summary><div class="form-grid">${select(id,'decoder','Decoder',{matching:'Matching generic decoder',custom:'Custom decoder'},p.decoder)}${p.decoder==='custom'?field(id,'decoderName','Decoder name',p.decoderName,{type:'text',placeholder:'Custom decoder'}):''}</div></details></div><div class="decode-input">${field(id,'decodeMs','Decode delay (ms)',p.decodeMs,{source:p.decodeSource})}</div></div>
-    <div class="control-section"><h3 class="section-label"><span>03</span> Endpoints &amp; distance</h3>${endpointMarkup(id)}</div>
-    <details class="advanced" ${advancedOpen?'open':''}><summary>Advanced assumptions</summary><div class="form-grid">${field(id,'displayMs','Display delay (ms)',p.displayMs,{source:p.displaySource})}${field(id,'routeFactor','Fiber route factor (×)',p.routeFactor,{min:'1',max:'10',source:p.routeFactorSource})}</div><p class="hint">Fiber uses 65% of light speed. Microwave uses 99%. The route factor applies only to fiber. Frame equivalents use 60 fps.</p></details>
+    ${linked?'':`<div class="control-section"><h3 class="section-label">Endpoints &amp; distance</h3>${endpointMarkup(id)}</div>`}
+    <div class="display-input">${field(id,'displayMs','Display delay (ms)',p.displayMs,{source:p.displaySource})}</div><details class="advanced" ${advancedOpen?'open':''}><summary>Advanced assumptions</summary><div class="form-grid">${field(id,'routeFactor','Fiber route factor (×)',p.routeFactor,{min:'1',max:'10',source:p.routeFactorSource})}</div><p class="hint">Fiber uses 65% of light speed. Microwave uses 99%. The route factor applies only to fiber. Frame equivalents use the selected frame rate.</p></details>
     <div id="${id}-errors" class="errors" role="status" aria-live="polite"></div>`;
 }
 
@@ -100,16 +110,16 @@ function renderSummary(id, r) {
   const destination = r.valid?r.destinationLabel:p.endpoint.destinationLabel || 'Destination';
   const routeDistance = r.valid && ['fiber','microwave'].includes(p.transport)?`${decimal(p.endpoint.unit==='mi'?r.routeKm/DEFAULTS.units.kmPerMile:r.routeKm)} ${p.endpoint.unit} · `:'';
   const title = p.transport==='custom'?p.transportName || 'Custom transport':transportNames[p.transport];
-  $(`#summary-${id}`).innerHTML = `<div class="path-top"><div class="path-title"><span class="path-letter">${id}</span><h2>Path ${id}</h2></div><span class="transport-tag">${escapeHtml(title)}</span></div>
-    <div class="diagram" role="img" aria-label="${escapeHtml(`Path ${id}: ${source} to ${destination} via ${title}. ${r.valid?`Encode ${decimal(r.encodeMs)}, transport ${decimal(r.transportMs)}, decode ${decimal(r.decodeMs)}, display ${decimal(r.displayMs)} milliseconds. Total ${decimal(r.totalMs)} milliseconds.`:'Awaiting valid inputs.'}`)}">
+  const container=$(`#summary-${id}`);const diagramOpen=container.querySelector('.path-diagram')?.open;
+  container.innerHTML = `<div class="path-top"><div class="path-title"><span class="path-letter">${id}</span><h2>Path ${id}</h2></div><span class="transport-tag">${escapeHtml(title)}</span></div>
+    <div class="path-result"><div><span class="total-label">Total one-way delay</span><div class="total">${r.valid?`${decimal(r.totalMs)}<small>ms</small>`:'—'}</div></div><div class="secondary-result">${r.valid?`<strong>${decimal(r.seconds,3)} sec</strong>${decimal(r.frames)} frames @ ${selectedRate} fps`:'Enter valid settings<br>to calculate this path'}</div></div><details class="path-diagram" ${diagramOpen?'open':''}><summary>Path diagram &amp; stages</summary><div class="diagram" role="img" aria-label="${escapeHtml(`Path ${id}: ${source} to ${destination} via ${title}. ${r.valid?`Encode ${decimal(r.encodeMs)}, transport ${decimal(r.transportMs)}, decode ${decimal(r.decodeMs)}, display ${decimal(r.displayMs)} milliseconds. Total ${decimal(r.totalMs)} milliseconds.`:'Awaiting valid inputs.'}`)}">
     <div class="endpoint-labels"><span>${source==='Source'?'Source':`Source · ${escapeHtml(source)}`}</span><span>${destination==='Destination'?'Destination':`Destination · ${escapeHtml(destination)}`}</span></div>
     <svg viewBox="0 0 640 155" aria-hidden="true"><path class="route" d="M42 113h64m428 0h64"/><rect class="stage" x="106" y="93" width="64" height="40" rx="6"/><path d="m128 103 18 10-18 10Z" fill="currentColor"/><rect class="stage" x="470" y="93" width="64" height="40" rx="6"/><path d="m511 103-18 10 18 10Z" fill="currentColor"/>${transportDrawing(p.transport)}<g fill="#fff" stroke="currentColor" stroke-width="2"><rect x="8" y="97" width="32" height="29" rx="4"/><path d="m19 103 12 9-12 9Z" fill="currentColor"/><rect x="599" y="96" width="33" height="26" rx="2"/><path d="M615 122v9m-10 0h20"/></g></svg>
     <div class="stage-labels"><div><span>${escapeHtml(codecNames[p.encoder])} Encode</span><strong>${r.valid?decimal(r.encodeMs):'—'} ms</strong></div><div><span>${escapeHtml(title)}</span><strong>${routeDistance}${r.valid?decimal(r.transportMs):'—'} ms</strong></div><div><span>Decode + Display</span><strong>${r.valid?`${decimal(r.decodeMs)} + ${decimal(r.displayMs)}`:'—'} ms</strong></div></div>
-    <p class="diagram-caption">Source → Encode → Transport → Decode → Display → Destination</p></div>
-    <div class="path-result"><div><span class="total-label">Total one-way delay</span><div class="total">${r.valid?`${decimal(r.totalMs)}<small>ms</small>`:'—'}</div></div><div class="secondary-result">${r.valid?`<strong>${decimal(r.seconds,3)} sec</strong>${decimal(r.frames)} frames @ 60 fps`:'Enter valid settings<br>to calculate this path'}</div></div>`;
+    <p class="diagram-caption">Source → Encode → Transport → Decode → Display → Destination</p></div></details>`;
 }
 function updateResults() {
-  const results={A:calculatePath(paths.A),B:calculatePath(paths.B)};
+  const results={A:calc(paths.A),B:calc(paths.B)};
   for(const id of ['A','B']) {
     const r=results[id]; const p=paths[id];
     renderSummary(id,r);
@@ -133,7 +143,24 @@ function updateResults() {
   }
   const valid=results.A.valid && results.B.valid;
   $('#export').disabled=!valid;
-  $('#difference').innerHTML=valid?`${decimal(Math.abs(results.A.totalMs-results.B.totalMs))} ms<span>${decimal(Math.abs(results.A.seconds-results.B.seconds),3)} sec · ${decimal(Math.abs(results.A.frames-results.B.frames))} frames @ 60 fps</span>`:'—<span>Complete both paths to compare</span>';
+  const diff=$('#difference'),label=$('#difference-label'),bars=$('#latency-bars');
+  if(!valid){
+    label.textContent='Difference in delay';
+    diff.innerHTML='—<span>Complete both paths to compare</span>';
+    bars.textContent='Both paths need valid values.';
+    $('#stage-table').innerHTML='<tr><td colspan="3">Both paths need valid values.</td></tr>';
+    return;
+  }
+  const a=results.A,b=results.B,delta=Math.abs(a.totalMs-b.totalMs);
+  label.textContent=delta<0.05?'Estimated delays match':`Path ${a.totalMs<b.totalMs?'A':'B'} is faster by`;
+  diff.innerHTML=`${decimal(delta)} <small>ms</small><span>${decimal(delta/1000,3)} sec · ${decimal(delta/1000*FRAME_RATES[selectedRate])} frames @ ${selectedRate} fps</span>`;
+  $('#stage-table').innerHTML=[['Encode','encodeMs'],['Transport','transportMs'],['Decode','decodeMs'],['Display','displayMs'],['Total','totalMs']].map(([name,key])=>`<tr><th scope="row">${name}</th><td>${decimal(a[key])}</td><td>${decimal(b[key])}</td></tr>`).join('');
+  const max=Math.max(a.totalMs,b.totalMs,1e-9);
+  bars.innerHTML=['A','B'].map(id=>{
+    const r=results[id],parts=[['Encode','encode',r.encodeMs],['Transport','transport',r.transportMs],['Decode','decode',r.decodeMs],['Display','display',r.displayMs]];
+    const aria=parts.map(([name,_class,val])=>`${name}: ${decimal(val)} ms`).join(', ');
+    return `<div class="bar-row"><div class="bar-label"><strong>Path ${id}</strong><strong>${decimal(r.totalMs)} ms</strong></div><div class="latency-track" role="img" aria-label="${escapeHtml('Path '+id+'; '+aria)}">${parts.map(([name,cls,val])=>`<span class="${cls}" style="width:${val/max*100}%" title="${name}: ${decimal(val)} ms"></span>`).join('')}</div></div>`;
+  }).join('');
 }
 function announce(text) { $('#action-status').textContent=text; }
 function cancelLookups(id) {
@@ -235,13 +262,15 @@ document.addEventListener('click',event=>{
   }
 });
 $('#linked').addEventListener('change',event=>{
-  linked=event.target.checked;if(linked)syncEndpoints();else renderControls('B');updateResults();announce(linked?'Path B endpoints linked to Path A.':'Path B endpoints can now be edited independently.');
+  linked=event.target.checked;if(linked)syncEndpoints();else renderControls('B');renderControls('A');updateResults();announce(linked?'Path B endpoints linked to Path A.':'Path B endpoints can now be edited independently.');
 });
 $('#copy').addEventListener('click',()=>{cancelLookups('B');paths.B=clone(paths.A);renderControls('B');updateResults();announce('All Path A settings copied to Path B.');});
-$('#reset-all').addEventListener('click',()=>{cancelLookups('A');cancelLookups('B');paths.A=createPath();paths.B=createPath();linked=true;$('#linked').checked=true;renderControls('A');renderControls('B');updateResults();announce('Both paths reset to the V1 defaults; endpoints linked.');});
+$('#load-example').addEventListener('click',()=>{cancelLookups('A');cancelLookups('B');paths.A=createPath();paths.B=createPath();paths.B.transport='fiber';linked=true;$('#linked').checked=true;renderControls('A');renderControls('B');updateResults();announce('Example loaded: GEO satellite versus fiber at the default distance.');});
+$('#reset-all').addEventListener('click',()=>{cancelLookups('A');cancelLookups('B');paths.A=createPath();paths.B=createPath();linked=true;selectedRate='60';$('#frame-rate').value='60';$('#linked').checked=true;renderControls('A');renderControls('B');updateResults();announce('Both paths reset to defaults; endpoints linked.');});
+$('#frame-rate').addEventListener('change',event=>{selectedRate=Object.hasOwn(FRAME_RATES,event.target.value)?event.target.value:'60';updateResults();announce('Frame rate set to '+selectedRate+' fps.');});
 $('#export').addEventListener('click',()=>{
   try {
-    const csv=exportComparisonCsv([paths.A,paths.B]);const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const anchor=document.createElement('a');
+    const csv=exportComparisonCsv([paths.A,paths.B],activeDefaults());const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});const url=URL.createObjectURL(blob);const anchor=document.createElement('a');
     anchor.href=url;anchor.download=`video-latency-comparison-${new Date().toISOString().slice(0,10)}.csv`;document.body.append(anchor);anchor.click();anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);announce('Comparison CSV downloaded with one row for each path.');
   } catch(error) {announce(error.message);}
 });
@@ -252,9 +281,9 @@ async function checkApi() {
     const [health,data]=await Promise.all([fetchJson(`${base}/health`,new AbortController()),fetchJson(`${base}/defaults`,new AbortController())]);
     if(!health.ok || !data.defaults)throw new Error('Unexpected API response');
     if(data.defaults.version!==DEFAULTS.version || JSON.stringify(data.defaults)!==JSON.stringify(DEFAULTS)) {
-      $('#api-status').textContent='API defaults differ from this V1 package. Packaged defaults retained.';return;
+      $('#api-status').textContent='API defaults differ from the packaged defaults. Packaged defaults retained.';return;
     }
-    $('#api-status').textContent='Address API connected · V1 defaults verified.';
+    $('#api-status').textContent='Address API connected · Presets verified.';
   } catch {$('#api-status').textContent='Address API unavailable. Deploy the Worker to enable lookup; distance and coordinates work now.';}
 }
 renderControls('A');renderControls('B');updateResults();void checkApi();
